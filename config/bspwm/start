@@ -1,0 +1,112 @@
+#!/bin/bash
+
+##################### AUTOSTART ###############################
+
+# Set screen resolution
+# xrandr -s 1600x900
+#feh --bg-fill $HOME/.config/bspwm/_img/seraph.png
+### Wallpaper
+# Use feh to set image wallpaper, example
+#feh --bg-fill ~/Pictures/wallpapers/bitmap.png
+
+# solid color
+#hsetroot -add "#760000" -add "#000000" -gradient 0
+#hsetroot -root -solid "#111111"
+#hsetroot -solid "#7f0808" 
+
+# dynamic
+feh --bg-fill "$HOME/.config/bspwm/aero/wallpaper.jpg"
+#hsetroot -solid "#9d0000" -center "$HOME/.config/bspwm/_img/seraphw.png" 
+
+#silly startup usagi saying una lol
+mpv --no-video "$HOME/.config/bspwm/aero/sounds/chiikawa-usagi-una.mp3" &
+function _background(){
+  # Custom wallpaper path
+  wallpaper="$HOME/Pictures/wallpapers/x.png"
+
+  # Default background image path
+  default_bg="$HOME/.config/bspwm/_img/bg.png"
+  # Check if custom wallpaper exists
+  if [ -f "$wallpaper" ]; then
+      feh --bg-fill "$wallpaper"
+  else
+      # Check if default background image exists
+      if [ -f "$default_bg" ]; then
+          hsetroot -solid "#EA9AC6" -center "$default_bg"
+      else
+          # Fallback to powderblue color
+          hsetroot -solid "#B0E0E6"
+      fi
+  fi
+}
+
+#_background
+
+
+### Mouse and Touchpad Settings
+# TrackPoint settings
+xinput set-prop 'TPPS/2 IBM TrackPoint' 'libinput Accel Speed' 0.1 &
+
+# Touchpad settings
+xinput set-prop 'SynPS/2 Synaptics TouchPad' 'libinput Accel Speed' -0.1 &
+xinput set-prop 'SynPS/2 Synaptics TouchPad' 'libinput Scroll Method Enabled' 0 1 0 &
+xinput set-prop 'SynPS/2 Synaptics TouchPad' 'libinput Horizontal Scroll Enabled' 1 &
+xinput set-prop 'SynPS/2 Synaptics TouchPad' 'libinput Natural Scrolling Enabled' 0 &
+xinput set-prop 'SynPS/2 Synaptics TouchPad' 'libinput Tapping Enabled' 1 &
+
+# Disable touchpad while typing
+xinput set-prop 'SynPS/2 Synaptics TouchPad' "libinput Disable While Typing Enabled" 1 &
+
+### System Settings
+# Disable beep sound
+xset -b
+
+# Keyboard repeat rate
+xset r rate 150 25
+
+# redshift -O 4500
+
+# Enable DPMS (timeouts in seconds)
+# this setting doesn't suspend or shutdowns the system only the display
+xset dpms 150 300 600  # display-dims, display turns off, display powered off
+
+### Process Management
+
+# Improved function to restart processes with arguments
+restart_process() {
+  local process_name="$1"
+  local cmd="$@"
+  
+  # Kill by full command (including arguments)
+  pkill -f -e "$cmd" || true
+  sleep 0.1
+  # Start the process
+  $cmd &
+}
+
+# In your autostart script, before restarting processes:
+pkill -f "xss-lock.*slock" || true  # Force-kill existing instances
+pkill -f xfce4-notifyd || true#
+# Define processes (use quotes for commands with arguments)
+process_list=(
+#  "kdeconnectd"
+#  "kdeconnect-indicator"
+  "lxpolkit"
+  "xfce4-clipman"
+  "nm-applet"
+  "blueman-applet"
+  "dunst"
+  "picom --config $HOME/.config/picom/picom.conf"
+  "sxhkd"
+  "polybar -q -r main -c ~/.config/polybar/config.ini"
+  "lxde-settings-daemon"
+  "xss-lock --ignore-sleep -- slock"  # Add --ignore-sleep for robustness
+  "xfce4-notes"
+)
+
+# Restart each process
+for process in "${process_list[@]}"; do
+  restart_process $process
+done
+
+############################################################

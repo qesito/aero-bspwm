@@ -1,0 +1,11 @@
+/* colors - Frutiger Aero */
+
+* {
+  al:   #00000000;
+  bg:   #EAF7FFE6;
+  bga:  #1E88E5FF;
+  bar:  #0B3A66FF;
+  fg:   #0B3A66FF;
+  ac:   #FFFFFFB3;
+  bc:	#FFFFFFFF;
+}

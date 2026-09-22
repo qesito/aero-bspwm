@@ -1,0 +1,129 @@
+/*
+ * ROFI - Frutiger Aero launcher
+ * glass panel, sky-blue accents, round everything
+ */
+
+configuration {
+  font: "Selawik Semibold 16";
+  terminal: "kitty";
+  drun {
+    display-name: "🔎";
+  }
+
+  run {
+    display-name: ">_";
+  }
+
+  window {
+    display-name: "🪟";
+  }
+
+  timeout {
+    delay: 60;
+    action: "kb-cancel";
+
+  }
+}
+
+* {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  spacing: 6;
+
+  show-icons: true;
+
+  width: 900;
+
+  y-offset: 100;
+
+  glass:     #EAF7FFE6;
+  glass-alt: #FFFFFFB3;
+  sky:       #6CC4FF;
+  aero:      #1E88E5;
+  aqua:      #28C8E6;
+  navy:      #0B3A66;
+  white:     #FFFFFF;
+
+  background-color: transparent;
+  text-color: @navy;
+}
+
+window {
+  transparency: "real";
+  background-color: @glass;
+  border: 2px;
+  border-color: @white;
+  border-radius: 22px;
+  padding: 18px;
+}
+
+mainbox {
+  children: [inputbar, listview];
+  spacing: 14px;
+}
+
+inputbar {
+  children: [prompt, entry];
+  background-color: @glass-alt;
+  border: 1px;
+  border-color: @sky;
+  border-radius: 999px;
+  padding: 4px 8px;
+}
+
+entry {
+  padding: 10px;
+  text-color: @navy;
+  placeholder: "Search...";
+  placeholder-color: #7FA7C9;
+}
+
+prompt {
+  padding: 10px 14px;
+  text-color: @white;
+  background-color: @aero;
+  border-radius: 999px;
+}
+
+listview {
+  lines: 8;
+  scrollbar: true;
+  spacing: 4px;
+}
+
+scrollbar {
+  background-color: @glass-alt;
+  handle-color: @sky;
+  handle-width: 6px;
+  border-radius: 999px;
+  margin: 0 0 0 6px;
+}
+
+element {
+  children: [element-icon, element-text];
+  border-radius: 14px;
+  padding: 2px 6px;
+}
+
+element-text {
+  padding: 10px;
+  vertical-align: 0.5;
+  background-color: transparent;
+  text-color: inherit;
+}
+
+element-icon {
+  padding: 6px;
+  size: 34px;
+  background-color: transparent;
+}
+
+element selected {
+  background-color: @aero;
+  text-color: @white;
+}
+
+element-text selected {
+  text-color: @white;
+}
