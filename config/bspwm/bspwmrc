@@ -55,6 +55,8 @@ bspc rule -a "pavucontrol" state=floating rectangle=1280x800+160+50
 bspc rule -a "Burp Suite Community Edition" state=floating #rectangle=1280x800+160+50
 bspc rule -a "burp-StartBurp" title="Settings" state=floating #rectangle=1286x700+155+112
 bspc rule -a "Color_picker_gui.py" state=floating rectangle=400x400
+# xsnow wants a maximized transparent window; float it over the whole screen without stealing focus
+bspc rule -a "Xsnow" state=floating rectangle=$(xdpyinfo | awk '/dimensions/{print $2}')+0+0 layer=above sticky=on focus=off border=off
 bspc rule -a "Xfce4-notes" state=floating sticky=on rectangle=400x400
 
 #scripts

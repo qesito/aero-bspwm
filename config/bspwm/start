@@ -15,7 +15,8 @@
 #hsetroot -solid "#7f0808" 
 
 # dynamic
-feh --bg-fill "$HOME/.config/bspwm/aero/wallpaper.jpg"
+# current-wallpaper is a symlink the installer points at the Aero or Christmas wallpaper
+feh --bg-fill "$HOME/.config/bspwm/aero/current-wallpaper" 2>/dev/null || feh --bg-fill "$HOME/.config/bspwm/aero/wallpaper.jpg"
 #hsetroot -solid "#9d0000" -center "$HOME/.config/bspwm/_img/seraphw.png" 
 
 #silly startup usagi saying una lol

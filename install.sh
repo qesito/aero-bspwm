@@ -2,6 +2,7 @@
 # Frutiger Aero bspwm rice - installer
 # Copies the configs into ~/.config (backing up whatever is already there),
 # installs the wallpaper/sounds and the Selawik font.
+# ./install.sh --christmas also applies the Christmas edition on top.
 
 set -euo pipefail
 
@@ -12,6 +13,13 @@ FONT_DIR="$HOME/.local/share/fonts/Selawik"
 SELAWIK_URL="https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"
 
 apps=(bspwm sxhkd polybar picom rofi dunst kitty gtk-3.0 gtk-4.0)
+
+christmas=0
+case "${1:-}" in
+  --christmas) christmas=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--christmas]" >&2; exit 1 ;;
+esac
 
 echo ":: backing up existing configs to $BACKUP"
 mkdir -p "$BACKUP"
@@ -33,6 +41,17 @@ chmod +x "$CONFIG"/bspwm/{bspwmrc,start} "$CONFIG"/polybar/launch.sh \
 echo ":: installing wallpaper and sounds"
 mkdir -p "$CONFIG/bspwm/aero"
 cp -r "$REPO/assets/." "$CONFIG/bspwm/aero/"
+ln -sfn wallpaper.jpg "$CONFIG/bspwm/aero/current-wallpaper"
+
+if [ $christmas = 1 ]; then
+  echo ":: applying the Christmas edition"
+  cp -r "$REPO/christmas/config/." "$CONFIG/"
+  chmod +x "$CONFIG"/polybar/_scripts/*
+  cp "$REPO/christmas/wallpaper.jpg" "$CONFIG/bspwm/aero/wallpaper-christmas.jpg"
+  ln -sfn wallpaper-christmas.jpg "$CONFIG/bspwm/aero/current-wallpaper"
+  command -v xsnow >/dev/null || [ -x /usr/games/xsnow ] ||
+    echo "   (install xsnow for falling snow on super + shift + n: sudo apt install xsnow)"
+fi
 
 if ! fc-list | grep -qi selawik; then
   echo ":: installing Selawik font"

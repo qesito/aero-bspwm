@@ -273,3 +273,7 @@ super + alt + shift + {h,j,k,l}
 super + shift + {Left,Down,Up,Right}
 	bspc node -v {-20 0,0 20,0 -20,20 0}
 
+
+# toggle falling snow (xsnow)
+super + shift + n
+	~/.config/sxhkd/scripts/snow-toggle.sh
