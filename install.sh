@@ -38,9 +38,9 @@ done
 chmod +x "$CONFIG"/bspwm/{bspwmrc,start,display_watch.sh} "$CONFIG"/polybar/launch.sh \
          "$CONFIG"/polybar/_scripts/* "$CONFIG"/sxhkd/scripts/*
 
-echo ":: installing helper scripts (mirror, pets-power, steam-gamemode) into ~/.local/bin"
+echo ":: installing helper scripts (mirror, pets-power, steam-gamemode, servermode) into ~/.local/bin"
 mkdir -p "$HOME/.local/bin"
-for b in mirror pets-power steam-gamemode; do
+for b in mirror pets-power steam-gamemode servermode; do
   [ -e "$HOME/.local/bin/$b" ] && cp -L "$HOME/.local/bin/$b" "$BACKUP/$b"
   install -m 755 "$REPO/bin/$b" "$HOME/.local/bin/$b"
 done

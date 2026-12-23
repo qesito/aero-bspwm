@@ -79,6 +79,17 @@ With several sessions open it shows how many are cooking. `config/polybar/_scrip
 
 The bar shows 😈 or 🤓; double click switches. Install it with `sudo install -m 755 bin/modo /usr/local/bin/modo && sudo install -m 644 system/cron.d/modo /etc/cron.d/modo`. The double click calls `sudo -n`, so it needs passwordless sudo for `modo`. Edit the service lists at the top of the script to fit your machine.
 
+### 🖥️ Server mode (lid closed, laptop keeps running)
+
+The server button next to 😈/🤓 (or `super + ctrl + s`, or `servermode on|off|status`) keeps the laptop running with the lid closed, for playing on the TV or using it remotely:
+
+- **TV or another screen plugged in:** the TV keeps going as it is, and only the laptop panel and keyboard lights go dark.
+- **No other screen:** the session locks and the screen turns off; downloads, ssh and everything else keep running.
+- The screen doesn't blank from inactivity while it's on. On battery it turns itself off below `SERVER_BATTERY_MIN` % (default 20, set it in `~/.config/servermode.conf`), and then the laptop does the normal thing.
+- **Safe by design:** the lid is ignored only while `servermode` holds a logind inhibitor lock (`systemd-inhibit`). If the process dies, the lock goes with it and the lid works normally again. It is off after every reboot.
+
+With server mode off the lid behaves normally (suspend). By default logind also ignores the lid while an external screen is connected ("docked").
+
 ### 🐾 Desktop pets switch
 
 The paw in the bar turns the desktop pets (Shisa, Chivo and Pav, separate projects in `~/<name>-pet/`) on and off. Off means the processes are closed, not hidden, so they use no RAM or CPU. They don't start at login any more. Pets that aren't installed are skipped. `pets-power on|off` does the same from a terminal.
@@ -151,6 +162,7 @@ The installer backs up your current configs to `~/.config-backup-aero-<date>` fi
 | `super + x` | lock (slock) |
 | `super + p` | toggle focus-follows-mouse |
 | `super + shift + n` | toggle falling snow (xsnow) |
+| `super + ctrl + s` | toggle server mode (lid closed keeps running) |
 | `Print` / `shift + Print` | screenshot screen / region to clipboard |
 | `super + Escape` | restart bspwm |
 | `alt + shift + Escape` | reload sxhkd |
@@ -160,7 +172,7 @@ See `config/sxhkd/sxhkdrc` for the full list.
 
 ## Credits
 
-- Started from the **bspwn** dotfiles (GPL-2.0), then restyled into Frutiger Aero. The Claude Code indicator is modeled on bspwn's, and its "done" ding is bspwn's `toaster.mp3` converted to Ogg ([rippsec/bspwn](https://github.com/rippsec/bspwn), GPL-2.0).
+- Started from the **bspwn** dotfiles (GPL-2.0), then restyled into Frutiger Aero. The Claude Code indicator and server mode are modeled on bspwn's, and its "done" ding is bspwn's `toaster.mp3` converted to Ogg ([rippsec/bspwn](https://github.com/rippsec/bspwn), GPL-2.0).
 - Font: [Selawik](https://github.com/microsoft/Selawik) by Microsoft (SIL OFL 1.1), downloaded by the installer rather than bundled.
 - Wallpaper and startup sounds are internet finds; all rights belong to their original creators. The wallpaper was upscaled 4x with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
 - Falling snow by [xsnow](https://www.ratrabbit.nl/ratrabbit/xsnow/).

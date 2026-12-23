@@ -277,3 +277,7 @@ super + shift + {Left,Down,Up,Right}
 # toggle falling snow (xsnow)
 super + shift + n
 	~/.config/sxhkd/scripts/snow-toggle.sh
+
+# server mode: keep running with the lid closed (also the server button in polybar)
+super + ctrl + s
+	$HOME/.local/bin/servermode

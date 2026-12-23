@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# servermode - "modo servidor": la laptop sigue corriendo con la tapa cerrada.
+# Idea tomada del server mode de github.com/rippsec/bspwn.
+#   servermode              alterna (click en polybar o super + ctrl + s)
+#   servermode on|off       encender / apagar
+#   servermode status       estado legible
+#   servermode bar          ícono para polybar
+#
+# Encendido:
+#   - cerrar la tapa NO suspende la laptop
+#   - con la tele u otra pantalla conectada (jugar en la tele): la tele sigue igual y solo se
+#     apaga la luz del panel de la laptop y del teclado
+#   - sin otra pantalla (uso remoto: ssh, descargas...): se bloquea la sesión y se apaga la pantalla
+#   - la pantalla no se apaga sola por inactividad mientras está encendido
+#   - en batería se apaga solo por debajo de SERVER_BATTERY_MIN % (por defecto 20) para no
+#     quedarte sin batería; entonces la laptop hace lo normal (suspende si la tapa está cerrada)
+# Apagado: la tapa vuelve a lo normal.
+# Seguro: el bloqueo de suspensión lo tiene el propio proceso (systemd-inhibit); si se cierra o
+# falla, el bloqueo se libera solo. Se apaga al reiniciar o cerrar sesión.
+# Ajustes opcionales en ~/.config/servermode.conf:  SERVER_BATTERY_MIN=20
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}/servermode"
+PIDF="$RUN.pid"
+SERVER_BATTERY_MIN=20
+[[ -r $HOME/.config/servermode.conf ]] && . "$HOME/.config/servermode.conf"
+LID_FILE=${SERVERMODE_LID_FILE:-$(ls /proc/acpi/button/lid/*/state 2>/dev/null | head -1)}   # override for tests
+PANEL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1); PANEL=${PANEL##*/}
+KBD=$(ls -d /sys/class/leds/*kbd_backlight 2>/dev/null | head -1); KBD=${KBD##*/}
+
+notify() { notify-send -a servermode -i network-server "$1" "${2:-}" 2>/dev/null || true; }
+is_on() { [[ -r $PIDF ]] && kill -0 "$(<"$PIDF")" 2>/dev/null; }
+lid_closed() { [[ -n $LID_FILE ]] && grep -q closed "$LID_FILE"; }
+external_screens() { cat /sys/class/drm/card*-HDMI-*/status /sys/class/drm/card*-DP-*/status 2>/dev/null | grep -c '^connected'; }
+on_battery() { local ac; for ac in /sys/class/power_supply/A*/online; do [[ $(<"$ac") == 1 ]] && return 1; done; return 0; }
+battery_pct() {   # promedio de todas las baterías (el T470 tiene dos)
+    local b n=0 t=0
+    for b in /sys/class/power_supply/BAT*/capacity; do [[ -r $b ]] && { t=$((t + $(<"$b"))); n=$((n + 1)); }; done
+    (( n )) && echo $((t / n)) || echo 100
+}
+
+daemon() {
+    echo $$ >"$PIDF"
+    local closed=0 variant= saved_panel= saved_kbd= dpms_state
+    # Guardar cómo estaba el apagado de pantalla para dejarlo igual al terminar.
+    dpms_state=$(xset q 2>/dev/null | awk '/timeout:/ {t=$2; c=$4} /Standby:/ {s=$2; u=$4; o=$6} /DPMS is/ {d=$3}
+                                          END {print t, c, s, u, o, d}')
+    restore_screen() {
+        [[ -n $saved_panel ]] && brightnessctl -q -d "$PANEL" set "$saved_panel"
+        [[ -n $saved_kbd ]] && brightnessctl -q -d "$KBD" set "$saved_kbd"
+        saved_panel= saved_kbd=
+        xset dpms force on 2>/dev/null
+    }
+    cleanup() {
+        restore_screen
+        read -r t c s u o d <<<"$dpms_state"
+        [[ -n $t ]] && xset s "$t" "$c" dpms "$s" "$u" "$o"
+        [[ $d == Enabled ]] && xset +dpms || xset -dpms
+        rm -f "$PIDF"
+    }
+    trap 'cleanup; exit 0' TERM INT
+    trap cleanup EXIT
+    xset s off -dpms                                   # no apagar la pantalla por inactividad
+
+    while sleep 2; do
+        if on_battery && (( $(battery_pct) < SERVER_BATTERY_MIN )); then
+            notify "Modo servidor apagado" "Batería por debajo de ${SERVER_BATTERY_MIN}%: la laptop vuelve a lo normal."
+            exit 0
+        fi
+        if lid_closed; then
+            local want=remote; (( $(external_screens) )) && want=tv
+            if (( ! closed )) || [[ $want != "$variant" ]]; then
+                restore_screen
+                closed=1 variant=$want
+                saved_panel=$(brightnessctl -d "$PANEL" get 2>/dev/null)
+                [[ -n $KBD ]] && saved_kbd=$(brightnessctl -d "$KBD" get 2>/dev/null) && brightnessctl -q -d "$KBD" set 0
+                if [[ $want == tv ]]; then
+                    brightnessctl -q -d "$PANEL" set 0      # panel de la laptop a oscuras; la tele sigue igual
+                else
+                    loginctl lock-session 2>/dev/null      # xss-lock abre el candado
+                    sleep 2
+                    xset +dpms; xset dpms force off        # pantalla apagada (al abrir la tapa vuelve)
+                fi
+            fi
+        elif (( closed )); then
+            closed=0 variant=
+            restore_screen
+            xset -dpms
+        fi
+    done
+}
+
+on() {
+    is_on && return 0
+    command -v systemd-inhibit >/dev/null || { notify "Modo servidor" "Falta systemd-inhibit"; return 1; }
+    setsid -f systemd-inhibit --what=handle-lid-switch:sleep:idle --who="Modo servidor" \
+        --why="Tapa cerrada: la laptop sigue corriendo" --mode=block "$0" __daemon >/dev/null 2>&1 </dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do is_on && break; sleep 0.2; done
+    if is_on; then notify "🖥️ Modo servidor encendido" "Puedes cerrar la tapa: la laptop sigue corriendo."
+    else notify "Modo servidor" "No se pudo encender"; return 1; fi
+}
+
+off() {
+    is_on || return 0
+    kill "$(<"$PIDF")" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do is_on || break; sleep 0.2; done
+    notify "Modo servidor apagado" "La tapa vuelve a lo normal."
+}
+
+case "${1:-toggle}" in
+    on) on ;;
+    off) off ;;
+    toggle) if is_on; then off; else on; fi ;;
+    __daemon) daemon ;;
+    status)
+        if is_on; then echo "Modo servidor: ENCENDIDO (pid $(<"$PIDF"))"; else echo "Modo servidor: apagado"; fi
+        echo "Tapa: $(lid_closed && echo cerrada || echo abierta) · pantallas externas: $(external_screens) · $(on_battery && echo "batería $(battery_pct)%" || echo 'cargador')"
+        systemd-inhibit --list --no-pager 2>/dev/null | grep -i 'Modo servidor' ;;
+    bar)
+        if is_on; then
+            out="%{F#1E88E5}%{u#1E88E5}%{+u}%{T3}󰒋%{T-}%{-u}%{F-}"
+            on_battery && out+=" $(battery_pct)%"
+            echo "$out"
+        else
+            echo "%{F#7FA7C9}%{T3}󰒋%{T-}%{F-}"
+        fi ;;
+    *) echo "uso: servermode [on|off|toggle|status|bar]" >&2; exit 1 ;;
+esac
