@@ -1,0 +1,6 @@
+# modo: aplica el cambio de modo programado (modo programar ...). Cada hora y al arrancar,
+# por si la laptop estaba apagada a la hora exacta.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 * * * *   root  /usr/local/bin/modo auto >/dev/null 2>&1
+@reboot     root  sleep 90 && /usr/local/bin/modo auto >/dev/null 2>&1

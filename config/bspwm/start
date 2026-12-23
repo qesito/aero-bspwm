@@ -111,3 +111,6 @@ for process in "${process_list[@]}"; do
 done
 
 ############################################################
+
+### Keep polybar alive + auto-mirror (with sound) when an HDMI/DP screen is plugged in (bin/mirror)
+pkill -f display_watch.sh; "$HOME/.config/bspwm/display_watch.sh" &

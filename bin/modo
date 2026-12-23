@@ -1,0 +1,106 @@
+#!/bin/bash
+# modo - cambia la laptop entre perfiles de uso.
+#
+#   modo diablo        vacaciones: apaga lo de la escuela (Docker, Ollama, VirtualBox,
+#                      escaneos y tareas programadas); recursos para gaming y ocio.
+#   modo universidad   vuelve a encender todo lo de la escuela.
+#   modo               (o: modo estado) muestra el modo actual y lo programado.
+#   modo programar AAAA-MM-DD universidad|diablo   cambia solo ese día (cron, 08:00;
+#                      si la laptop estaba apagada, lo aplica al prender).
+#   modo cancelar      borra el cambio programado.
+#
+# No desinstala nada: solo arranca/para y habilita/deshabilita servicios.
+set -uo pipefail
+
+STATE_DIR=/var/lib/modo
+LOG=/var/log/modo.log
+
+# Servicios que arrancan solos en modo universidad y se apagan en modo diablo.
+# docker.socket deja Docker bajo demanda (arranca al usar el comando docker).
+SERVICIOS=(docker.socket ollama.service virtualbox.service)
+# Se paran en diablo pero no se habilitan en universidad (arrancan bajo demanda).
+SOLO_PARAR=(docker.service containerd.service)
+# Tareas programadas de fondo (escaneos, actualizaciones, índices).
+TIMERS=(clamav-freshclam-once.timer lynis.timer chkrootkit.timer geoipupdate.timer
+        phpsessionclean.timer lighttpd-maint.timer exim4-base.timer plocate-updatedb.timer
+        man-db.timer apt-daily.timer apt-daily-upgrade.timer)
+# Servidores de prácticas: en diablo se paran si quedaron corriendo (no se habilitan nunca).
+PRACTICAS=(apache2 nginx lighttpd mariadb mysql postgresql redis-server ssh tor neo4j)
+
+if (( EUID != 0 )); then exec sudo "$0" "$@"; fi
+mkdir -p "$STATE_DIR"
+
+log() { echo "$*"; echo "$(date '+%F %T') $*" >>"$LOG"; }
+existe() { systemctl cat "$1" >/dev/null 2>&1; }
+
+avisar() {  # notificación en el escritorio del usuario de la sesión gráfica
+    local u uid
+    u=$(loginctl list-sessions --no-legend 2>/dev/null | awk '$3 != "root" && $3 != "lightdm" {print $3; exit}')
+    [[ -n $u ]] || return 0
+    uid=$(id -u "$u")
+    sudo -u "$u" DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        notify-send -a modo "$1" "${2:-}" 2>/dev/null || true
+}
+
+diablo() {
+    local s
+    if pgrep -f 'VirtualBoxVM|VBoxHeadless' >/dev/null; then
+        log "Hay una VM de VirtualBox abierta: VirtualBox se deja encendido hasta que la cierres (vuelve a correr: modo diablo)."
+        SERVICIOS=(docker.socket ollama.service)
+    fi
+    for s in "${SERVICIOS[@]}" "${TIMERS[@]}"; do
+        existe "$s" && systemctl disable --now "$s" >/dev/null 2>&1
+    done
+    for s in "${SOLO_PARAR[@]}" "${PRACTICAS[@]}"; do
+        existe "$s" && systemctl is-active -q "$s" && systemctl stop "$s" && log "parado: $s"
+    done
+    echo diablo >"$STATE_DIR/actual"
+    log "😈 MODO DIABLO activado: escuela apagada, recursos para gaming y ocio."
+    avisar "😈 Modo diablo" "Escuela apagada. A jugar."
+}
+
+universidad() {
+    local s
+    for s in "${SERVICIOS[@]}" "${TIMERS[@]}"; do
+        existe "$s" && systemctl enable --now "$s" >/dev/null 2>&1
+    done
+    echo universidad >"$STATE_DIR/actual"
+    log "🎓 MODO UNIVERSIDAD activado: Docker (bajo demanda), Ollama, VirtualBox y escaneos encendidos."
+    avisar "🎓 Modo universidad" "Docker, Ollama, VirtualBox y escaneos encendidos."
+}
+
+# Usado por cron (cada hora y al arrancar): aplica el cambio programado si ya llegó su fecha.
+auto() {
+    [[ -r $STATE_DIR/programado ]] || return 0
+    local fecha modo
+    read -r fecha modo <"$STATE_DIR/programado"
+    [[ $(date +%F) < "$fecha" ]] && return 0
+    rm -f "$STATE_DIR/programado"
+    log "Cambio programado para $fecha: $modo"
+    "$modo"
+}
+
+estado() {
+    echo "Modo actual: $(cat "$STATE_DIR/actual" 2>/dev/null || echo 'sin definir')"
+    if [[ -r $STATE_DIR/programado ]]; then
+        read -r fecha modo <"$STATE_DIR/programado"; echo "Programado:  modo $modo el $fecha"
+    else
+        echo "Programado:  nada"
+    fi
+    local s
+    for s in "${SERVICIOS[@]}"; do printf '  %-22s %s / %s\n' "$s" "$(systemctl is-enabled "$s" 2>/dev/null)" "$(systemctl is-active "$s" 2>/dev/null)"; done
+}
+
+case "${1:-estado}" in
+    diablo)       diablo ;;
+    universidad)  universidad ;;
+    estado)       estado ;;
+    auto)         auto ;;
+    programar)
+        [[ ${2:-} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ${3:-} =~ ^(diablo|universidad)$ ]] \
+            || { echo "uso: modo programar AAAA-MM-DD universidad|diablo" >&2; exit 1; }
+        echo "$2 $3" >"$STATE_DIR/programado"; log "Programado: modo $3 el $2" ;;
+    cancelar)     rm -f "$STATE_DIR/programado"; log "Cambio programado cancelado" ;;
+    -h|--help|help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "modo: opción desconocida '$1' (modo --help)" >&2; exit 1 ;;
+esac

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# pets-power - enciende o apaga los monos del escritorio (Shisa, Chivo y Pav).
+# Apagados = procesos cerrados: no usan RAM ni CPU (pets-toggle solo los esconde).
+#   pets-power          alterna encendido/apagado (click en polybar)
+#   pets-power on|off   encender / apagar
+#   pets-power bar      ícono para polybar
+# El candado de pantalla (shisa-pet --lock) es otro proceso y nunca se toca.
+PETS=(shisa chivo pav)
+
+pids() { pgrep -f -- '-pet/\.venv/bin/python -m (shisa|chivo|pav)( --toggle)?$'; }
+
+on() {
+    local p i=0
+    for p in "${PETS[@]}"; do
+        [[ -x $HOME/$p-pet/$p-pet ]] || continue          # that pet is not installed
+        pgrep -f -- "-pet/\.venv/bin/python -m $p( --toggle)?\$" >/dev/null && continue
+        (sleep "$i"; setsid -f "$HOME/$p-pet/$p-pet" >/dev/null 2>&1 </dev/null) &
+        i=$((i + 1))
+    done
+}
+
+off() {
+    local p
+    p=$(pids) || return 0
+    kill $p 2>/dev/null
+    sleep 1
+    p=$(pids) && kill -9 $p 2>/dev/null
+    return 0
+}
+
+case "${1:-toggle}" in
+    on)     on ;;
+    off)    off ;;
+    toggle) if pids >/dev/null; then off; else on; fi ;;
+    bar)    if pids >/dev/null; then echo "%{T5}🐾%{T-}"; else echo "%{F#7FA7C9}%{T3}󰏩%{T-}%{F-}"; fi ;;
+    *)      echo "uso: pets-power [on|off|toggle|bar]" >&2; exit 1 ;;
+esac

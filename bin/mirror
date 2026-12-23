@@ -1,0 +1,391 @@
+#!/usr/bin/env bash
+# mirror - mirror the laptop screen onto an external display with xrandr,
+#          adapting to whatever resolution / aspect ratio that display has.
+#
+#   mirror                 default ("fit"): the laptop keeps its real resolution, the external runs
+#                          at ITS native resolution, and the laptop picture is scaled onto it
+#                          without distortion (black bars if the shapes differ) plus a margin.
+#                          Sound goes to the HDMI screen.
+#   mirror match           old auto mode: may change the laptop's resolution to match (see below)
+#   mirror 1280x720        force a specific resolution on both screens
+#   mirror --scale         same as the default "fit"
+#   mirror off             turn the external display off again, sound back to the laptop
+#   mirror status          show detected outputs and what would be done, without changing anything
+#
+#   Margin: -u N / --underscan N  (0-20) shrinks the picture on the external screen by N% with
+#   black borders, for TVs that cut off the edges (overscan). Default 3%, or set
+#   MIRROR_UNDERSCAN=N in ~/.config/mirror.conf.  mirror -u 0  = no margin (cheapest for the GPU).
+#   Left/right only: -x N / --underscan-x N, or MIRROR_UNDERSCAN_X=N (defaults to the -u value),
+#   for TVs that cut more off the sides than off the top and bottom, e.g.  mirror -u 6 -x 10
+#
+# "match" picks, in order, the first of these that xrandr accepts:
+#   1. the external's native mode, if the laptop panel can also run it (its scaler fits it)
+#   2. the laptop's native mode, if the external has it and the aspect ratio matches
+#   3. the largest shared mode with the external's aspect ratio (if not smaller than the laptop's)
+#   4. external native + laptop image scaled onto it (when aspect ratios match)
+#   then smaller shared modes with the external's aspect ratio
+#   5. the largest shared mode of any shape, then plain scaling as a last resort
+# The laptop panel is set to "Full aspect" so non-native modes get black bars
+# instead of being stretched.
+#
+# The external's resolution is the largest it runs at 50 Hz or more (MIRROR_ALLOW_LOW_HZ=1 in
+# ~/.config/mirror.conf lifts that, e.g. to use 4K at 30 Hz).
+#
+# Debugging: MIRROR_QUERY_FILE=<saved xrandr --query output> MIRROR_DRY_RUN=1 mirror
+set -euo pipefail
+
+die() { echo "mirror: $*" >&2; notify "Mirror failed" "$*"; exit 1; }
+notify() { command -v notify-send >/dev/null && notify-send -a mirror "$1" "${2:-}" 2>/dev/null || true; }
+
+command -v xrandr >/dev/null || die "xrandr is not installed"
+[[ -n "${DISPLAY:-}" || -n "${MIRROR_QUERY_FILE:-}" ]] || die "DISPLAY is not set (are you in an X11 session?)"
+
+# Pull the underscan option out of the arguments; what's left is the command.
+MIRROR_UNDERSCAN=3
+[[ -r "$HOME/.config/mirror.conf" ]] && . "$HOME/.config/mirror.conf"
+underscan=$MIRROR_UNDERSCAN
+underscan_x=${MIRROR_UNDERSCAN_X:-}
+args=()
+while (( $# )); do
+    case $1 in
+        -u|--underscan) [[ $# -ge 2 ]] || die "$1 needs a percentage, e.g. $1 5"; underscan=$2; shift 2 ;;
+        --underscan=*)  underscan=${1#*=}; shift ;;
+        -x|--underscan-x) [[ $# -ge 2 ]] || die "$1 needs a percentage, e.g. $1 10"; underscan_x=$2; shift 2 ;;
+        --underscan-x=*)  underscan_x=${1#*=}; shift ;;
+        *)              args+=("$1"); shift ;;
+    esac
+done
+set -- "${args[@]+"${args[@]}"}"
+[[ $underscan =~ ^[0-9]+$ ]] && (( underscan <= 20 )) || die "underscan must be a whole number from 0 to 20 (got '$underscan')"
+underscan_x=${underscan_x:-$underscan}
+[[ $underscan_x =~ ^[0-9]+$ ]] && (( underscan_x <= 25 )) || die "horizontal underscan must be a whole number from 0 to 25 (got '$underscan_x')"
+
+xr() {
+    if [[ -n "${MIRROR_DRY_RUN:-}" ]]; then echo "xrandr $*"; else xrandr "$@"; fi
+}
+
+if [[ -n "${MIRROR_QUERY_FILE:-}" ]]; then
+    query=$(<"$MIRROR_QUERY_FILE")
+else
+    query=$(xrandr --query)
+fi
+
+# Laptop panel: eDP/LVDS/DSI, falling back to whatever is marked primary.
+internal=$(awk '/ connected/ && $1 ~ /^(eDP|LVDS|DSI)/ {print $1; exit}' <<<"$query")
+[[ -n "$internal" ]] || internal=$(awk '/ connected primary/ {print $1; exit}' <<<"$query")
+[[ -n "$internal" ]] || die "could not find the laptop screen"
+
+# External display: first connected HDMI, then any other connected output.
+external=$(awk -v lap="$internal" '/ connected/ && $1 != lap && $1 ~ /^HDMI/ {print $1; exit}' <<<"$query")
+[[ -n "$external" ]] || external=$(awk -v lap="$internal" '/ connected/ && $1 != lap {print $1; exit}' <<<"$query")
+
+# All WxH modes an output supports, in xrandr's order (interlaced "i" modes skipped).
+modes_of() {
+    awk -v out="$1" '
+        $1 == out            { inside = 1; next }
+        /^[^ \t]/            { inside = 0 }
+        inside && $1 ~ /^[0-9]+x[0-9]+$/ { print $1 }' <<<"$query" | awk '!seen[$0]++'
+}
+
+# The output's native mode: the first one marked "+" (preferred), else the first listed.
+preferred_of() {
+    local m
+    m=$(awk -v out="$1" '
+        $1 == out            { inside = 1; next }
+        /^[^ \t]/            { inside = 0 }
+        inside && $1 ~ /^[0-9]+x[0-9]+$/ && /\+/ { print $1; exit }' <<<"$query")
+    [[ -n "$m" ]] || m=$(modes_of "$1" | head -n1)
+    echo "$m"
+}
+
+# True if two WxH modes have the same shape (within 2%, so 1366x768 counts as 16:9).
+same_aspect() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        split(a, x, "x"); split(b, y, "x")
+        r = (x[1] / x[2]) / (y[1] / y[2])
+        exit !(r > 0.98 && r < 1.02) }'
+}
+
+# Modes both outputs support, largest first.
+common_modes() {
+    comm -12 <(modes_of "$internal" | sort -u) <(modes_of "$external" | sort -u) \
+        | awk -Fx '{print $1 * $2, $0}' | sort -rn | cut -d' ' -f2
+}
+
+area() { echo $(( ${1%x*} * ${1#*x} )); }
+
+has_mode() { modes_of "$1" | grep -qx "$2"; }
+
+# The laptop panel can flag several modes as preferred (e.g. 1600x900 and 1920x1080):
+# its real resolution is the largest of them.
+panel_native() {
+    awk -v out="$1" '
+        $1 == out            { inside = 1; next }
+        /^[^ \t]/            { inside = 0 }
+        inside && $1 ~ /^[0-9]+x[0-9]+$/ && /\+/ { split($1, d, "x"); if (d[1] * d[2] > best) { best = d[1] * d[2]; m = $1 } }
+        END { if (m) print m }' <<<"$query"
+}
+int_native=$(panel_native "$internal")
+[[ -n "$int_native" ]] || int_native=$(preferred_of "$internal")
+
+# Ordered list of plans for auto mode: "same WxH" or "scale".
+plans() {
+    local m
+    {
+        has_mode "$internal" "$ext_native" && echo "same $ext_native"
+        has_mode "$external" "$int_native" && same_aspect "$int_native" "$ext_native" && echo "same $int_native"
+        # Shared modes of the right shape at least as big as the laptop's beat
+        # scaling; smaller ones look worse than scaling, so they go after it.
+        for m in $(common_modes); do
+            same_aspect "$m" "$ext_native" && (( $(area "$m") >= $(area "$int_native") )) && echo "same $m"
+        done
+        same_aspect "$int_native" "$ext_native" && echo "scale"
+        for m in $(common_modes); do
+            same_aspect "$m" "$ext_native" && echo "same $m"
+        done
+        common_modes | head -n1 | sed 's/^/same /'
+        echo "scale"
+    } | awk 'NF && !seen[$0]++'
+}
+
+# Keep bspwm from treating the mirrored screen as a second, overlapping monitor.
+bspwm_prepare() {
+    command -v bspc >/dev/null && [[ -z "${MIRROR_DRY_RUN:-}" ]] || return 0
+    bspc config merge_overlapping_monitors true 2>/dev/null || true
+    bspc config remove_unplugged_monitors true 2>/dev/null || true
+}
+
+# The screen size may have changed: redraw the wallpaper so it fills it.
+refresh_desktop() {
+    [[ -z "${MIRROR_DRY_RUN:-}" ]] || return 0
+    [[ -x "$HOME/.fehbg" ]] && "$HOME/.fehbg" >/dev/null 2>&1 || true
+}
+
+# Letterbox instead of stretch when the panel runs a non-native mode (if the driver supports it).
+panel_full_aspect() {
+    [[ -n "${MIRROR_DRY_RUN:-}" ]] && return 0
+    xrandr --output "$internal" --set "scaling mode" "Full aspect" 2>/dev/null || true
+}
+
+# xrandr transform that shows a RWxRH area of the screen on an OWxOH output,
+# shrunk by $underscan% and centred, leaving black borders around it.
+underscan_matrix() {
+    awk -v r="$1" -v o="$2" -v u="$underscan" 'BEGIN {
+        split(r, R, "x"); split(o, O, "x"); k = 1 - u / 100
+        printf "%.6f,0,%.4f,0,%.6f,%.4f,0,0,1",
+            R[1] / O[1] / k, -R[1] * (1 - k) / (2 * k),
+            R[2] / O[2] / k, -R[2] * (1 - k) / (2 * k) }'
+}
+
+apply_same() {
+    local mode=$1 ext_transform=none
+    (( underscan )) && ext_transform=$(underscan_matrix "$mode" "$mode")
+    xr --output "$internal" --mode "$mode" --transform none --panning 0x0 --primary \
+       --output "$external" --mode "$mode" --transform "$ext_transform" --panning 0x0 --same-as "$internal"
+}
+
+# Like underscan_matrix, but one scale factor for both axes, so the picture keeps its
+# shape: it is fitted inside the output, centred, with black bars where the shapes differ.
+# The horizontal margin (underscan_x) can be larger than the vertical one; then the picture
+# is that much narrower.
+fit_matrix() {
+    awk -v r="$1" -v o="$2" -v u="$underscan" -v ux="$underscan_x" 'BEGIN {
+        split(r, R, "x"); split(o, O, "x")
+        s = O[1] / R[1]; if (O[2] / R[2] < s) s = O[2] / R[2]
+        sx = s * (1 - ux / 100); sy = s * (1 - u / 100)
+        ox = (O[1] - R[1] * sx) / 2; oy = (O[2] - R[2] * sy) / 2
+        printf "%.6f,0,%.4f,0,%.6f,%.4f,0,0,1", 1 / sx, -ox / sx, 1 / sy, -oy / sy }'
+}
+
+apply_scale() {
+    # Laptop stays at its native res; external at its own native res, laptop picture
+    # fitted onto it without stretching, plus the margin.
+    local filter=()
+    xrandr --help 2>&1 | grep -q -- '--filter' && filter=(--filter bilinear)
+    xr --output "$internal" --mode "$int_native" --transform none --panning 0x0 --primary \
+       --output "$external" --mode "$ext_native" --panning 0x0 --same-as "$internal" \
+       --transform "$(fit_matrix "$int_native" "$ext_native")" "${filter[@]}"
+}
+
+# Default plan: if both screens already share the laptop's resolution and no margin is
+# wanted, a plain clone (no scaling, costs nothing); otherwise fit.
+fit_plan() {
+    if [[ $ext_native == "$int_native" ]] && (( ! underscan && ! underscan_x )); then echo "same $int_native"; else echo scale; fi
+}
+
+### Sound: follow the picture to the HDMI screen, and back to the laptop.
+audio_card() { pactl list short cards 2>/dev/null | awk '$2 ~ /^alsa_card\.pci/ {print $2; exit}'; }
+
+# Make the card's sink the default and move what is playing to it, unless the
+# default is somewhere else on purpose (Bluetooth headphones, USB…).
+audio_follow_card() {
+    local card=$1 was_ours=$2 sink i
+    [[ $was_ours == 1 ]] || return 0
+    sink=$(pactl list short sinks | awk -v p="alsa_output.${card#alsa_card.}." 'index($2, p) == 1 {print $2; exit}')
+    [[ -n $sink ]] || return 0
+    pactl set-default-sink "$sink"
+    for i in $(pactl list short sink-inputs | awk '{print $1}'); do
+        pactl move-sink-input "$i" "$sink" 2>/dev/null || true
+    done
+}
+
+audio_default_is_card() {
+    local def; def=$(pactl get-default-sink 2>/dev/null)
+    [[ -z $def || $def == "alsa_output.${1#alsa_card.}."* ]] && echo 1 || echo 0
+}
+
+audio_to_hdmi() {
+    [[ -z "${MIRROR_DRY_RUN:-}" ]] && command -v pactl >/dev/null || return 0
+    local card prof i ours
+    card=$(audio_card); [[ -n $card ]] || return 0
+    ours=$(audio_default_is_card "$card")
+    # The HDMI stereo profile whose jack is plugged in; it can take a moment to show up.
+    for i in 1 2 3 4 5 6; do
+        prof=$(pactl list cards | awk -v c="$card" '
+            $1 == "Name:" { ours = ($2 == c) }
+            ours && $1 ~ /^output:hdmi-stereo(-extra[0-9]+)?:$/ && /available: yes/ { sub(/:$/, "", $1); print $1; exit }')
+        [[ -n $prof ]] && break
+        sleep 0.5
+    done
+    if [[ -z $prof ]]; then
+        echo "mirror: the external screen offers no HDMI sound, it stays on the laptop" >&2
+        return 0
+    fi
+    # Keep the laptop microphone working alongside HDMI sound when possible.
+    pactl set-card-profile "$card" "$prof+input:analog-stereo" 2>/dev/null \
+        || pactl set-card-profile "$card" "$prof" 2>/dev/null || return 0
+    audio_follow_card "$card" "$ours"
+    echo "Sound: HDMI ($prof)"
+}
+
+audio_to_laptop() {
+    [[ -z "${MIRROR_DRY_RUN:-}" ]] && command -v pactl >/dev/null || return 0
+    local card ours
+    card=$(audio_card); [[ -n $card ]] || return 0
+    ours=$(audio_default_is_card "$card")
+    pactl set-card-profile "$card" output:analog-stereo+input:analog-stereo 2>/dev/null \
+        || pactl set-card-profile "$card" output:analog-stereo 2>/dev/null || return 0
+    audio_follow_card "$card" "$ours"
+    echo "Sound: laptop speakers"
+}
+
+# polybar sizes itself to the screen when it starts: restart it after every change.
+restart_polybar() {
+    [[ -z "${MIRROR_DRY_RUN:-}" && -x "$HOME/.config/polybar/launch.sh" ]] || return 0
+    "$HOME/.config/polybar/launch.sh" >/dev/null 2>&1 || true
+}
+
+# Underscan makes xrandr grow the X screen a little past the laptop's edges;
+# pin bspwm's monitors back to the visible area so windows don't tile off-screen.
+bspwm_fix_area() {
+    command -v bspc >/dev/null && [[ -z "${MIRROR_DRY_RUN:-}" ]] || return 0
+    local m
+    for m in $(bspc query -M --names 2>/dev/null); do
+        bspc monitor "$m" -g "$1+0+0" 2>/dev/null || true
+    done
+}
+
+# After a plan worked: tidy up and report.
+finish() {
+    local plan=$1 desc=$2
+    if [[ $plan == scale ]]; then
+        bspwm_fix_area "$int_native"
+    elif (( underscan )); then
+        bspwm_fix_area "${plan#same }"
+    fi
+    if (( underscan_x != underscan )); then desc+=", margin ${underscan_x}% sides / ${underscan}% top-bottom"
+    elif (( underscan )); then desc+=", margin $underscan%"; fi
+    refresh_desktop
+    restart_polybar
+    audio_to_hdmi
+    echo "Mirroring $desc"; notify "Mirroring" "$desc"
+}
+
+# Run one plan; prints a description on success.
+apply_plan() {
+    case $1 in
+        same\ *) apply_same "${1#same }" >&2 && echo "$internal -> $external at ${1#same }" ;;
+        scale)   apply_scale >&2 && echo "$internal ($int_native) -> $external ($ext_native, fitted)" ;;
+    esac
+}
+
+turn_off() {
+    local args=(--output "$internal" --mode "$int_native" --transform none --panning 0x0 --primary)
+    # Switch off every other connected output.
+    for out in $(awk -v lap="$internal" '/ connected/ && $1 != lap {print $1}' <<<"$query"); do
+        args+=(--output "$out" --off)
+    done
+    xr "${args[@]}"
+    bspwm_fix_area "$int_native"
+    refresh_desktop
+    restart_polybar
+    audio_to_laptop
+    echo "External display off, $internal back to $int_native"
+    notify "Mirror off" "$internal back to $int_native"
+}
+
+case "${1:-auto}" in
+    off)
+        turn_off
+        exit 0
+        ;;
+    -h|--help|help)
+        sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+esac
+
+[[ -n "$external" ]] || die "no external display connected (check the cable, then run 'xrandr' to see outputs)"
+ext_native=$(preferred_of "$external")
+# Many laptops can only send 4K at 30 Hz over HDMI: choppy, and costly to scale to.
+# Use the largest mode the external runs at 50 Hz or more, unless MIRROR_ALLOW_LOW_HZ=1.
+ext_fast=$(awk -v out="$external" '
+    $1 == out            { inside = 1; next }
+    /^[^ \t]/            { inside = 0 }
+    inside && $1 ~ /^[0-9]+x[0-9]+$/ {
+        for (i = 2; i <= NF; i++) { r = $i; gsub(/[*+]/, "", r); if (r + 0 >= 49) { split($1, d, "x")
+            if (d[1] * d[2] > best) { best = d[1] * d[2]; m = $1 } ; break } } }
+    END { if (m) print m }' <<<"$query")
+[[ -n "$ext_fast" && -z "${MIRROR_ALLOW_LOW_HZ:-}" ]] && ext_native=$ext_fast
+[[ -n "$ext_native" ]] || die "$external reports no modes (bad cable/adapter? try replugging)"
+
+case "${1:-auto}" in
+    status)
+        echo "laptop:   $internal (native $int_native)"
+        echo "external: $external (native $ext_native)"
+        echo "margin:   ${underscan_x}% left/right, ${underscan}% top/bottom"
+        echo "default (fit) would do: $(fit_plan)"
+        echo "match would try, in order:"
+        plans | sed 's/^/  /'
+        ;;
+    auto|fit|--scale|-s)
+        bspwm_prepare
+        plan=$(fit_plan)
+        desc=$(apply_plan "$plan") || die "xrandr refused to show the laptop picture on $external (try: mirror match)"
+        finish "$plan" "$desc"
+        ;;
+    match)
+        bspwm_prepare
+        panel_full_aspect
+        while read -r plan; do
+            if desc=$(apply_plan "$plan" 2>/dev/null); then
+                finish "$plan" "$desc"
+                exit 0
+            fi
+            echo "  ($plan didn't work, trying the next option)" >&2
+        done < <(plans)
+        die "no mode worked for $external (see: mirror status)"
+        ;;
+    [0-9]*x[0-9]*)
+        mode=$1
+        has_mode "$internal" "$mode" || die "$internal does not support $mode"
+        has_mode "$external" "$mode" || die "$external does not support $mode (try: mirror status)"
+        bspwm_prepare
+        panel_full_aspect
+        desc=$(apply_plan "same $mode") || die "xrandr refused $mode"
+        finish "same $mode" "$desc"
+        ;;
+    *)
+        die "unknown option '$1' (see: mirror --help)"
+        ;;
+esac

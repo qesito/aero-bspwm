@@ -42,13 +42,70 @@ An optional seasonal layer on top of the Aero look. It keeps the frosted glass a
 
 To go back to plain Aero after the holidays, run `./install.sh` again.
 
+## Extras
+
+### 🍳 Claude Code indicator
+
+When a [Claude Code](https://claude.com/claude-code) session is running, the bar shows what it is doing, next to the clock:
+
+| Bar | Meaning |
+|---|---|
+| `[/] [-] [\] [|] cocinando` (blue spinner) | Claude is working ("cooking") |
+| 🔔 `te espera` (red) | it asked you something or needs a permission |
+| ✔ `listo` (green, underlined) + toaster **ding** | finished. Goes away after 10 min or with a click |
+
+With several sessions open it shows how many are cooking. `config/polybar/_scripts/claude-status.sh` is fed by hooks; add them to `~/.claude/settings.json` (needs `jq` and `paplay`):
+
+```json
+"hooks": {
+  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh set busy 2>/dev/null || true", "timeout": 5}]}],
+  "PreToolUse":   [{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh set wait 2>/dev/null || true", "timeout": 5}]}],
+  "PostToolUse":  [{"matcher": "*", "hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh set busy 2>/dev/null || true", "timeout": 5}]}],
+  "Notification": [{"matcher": "permission_prompt|elicitation_dialog", "hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh set wait 2>/dev/null || true", "timeout": 5}]}],
+  "Stop":         [{"hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh set done 2>/dev/null || true", "timeout": 5}]}],
+  "SessionEnd":   [{"hooks": [{"type": "command", "command": "~/.config/polybar/_scripts/claude-status.sh end 2>/dev/null || true", "timeout": 5}]}]
+}
+```
+
+`export CLAUDE_DING=none` mutes the ding; `CLAUDE_DING=/path/to/sound` uses another one.
+
+### 😈 / 🤓 Study and gaming profiles (`modo`)
+
+`bin/modo` switches the machine between two profiles without uninstalling anything:
+
+- `modo diablo` (holidays): stops and disables the school/lab stack (Docker, which comes back on demand, Ollama, VirtualBox) and the background scans and update timers (lynis, chkrootkit, ClamAV updates, apt, plocate...), so the resources go to games.
+- `modo universidad`: turns all of that back on.
+- `modo programar 2027-01-25 universidad` switches by itself on that day; the cron job in `system/cron.d/modo` checks every hour and at boot, so it still happens if the laptop was off.
+
+The bar shows 😈 or 🤓; double click switches. Install it with `sudo install -m 755 bin/modo /usr/local/bin/modo && sudo install -m 644 system/cron.d/modo /etc/cron.d/modo`. The double click calls `sudo -n`, so it needs passwordless sudo for `modo`. Edit the service lists at the top of the script to fit your machine.
+
+### 🐾 Desktop pets switch
+
+The paw in the bar turns the desktop pets (Shisa, Chivo and Pav, separate projects in `~/<name>-pet/`) on and off. Off means the processes are closed, not hidden, so they use no RAM or CPU. They don't start at login any more. Pets that aren't installed are skipped. `pets-power on|off` does the same from a terminal.
+
+### 📺 `mirror`: clone the screen to a TV
+
+`bin/mirror` mirrors the laptop onto an external screen and adapts to it:
+
+- the laptop **keeps its real resolution**; the TV runs at its own resolution (the largest it can show at 50 Hz or more, because many laptops only send 4K at 30 Hz over HDMI) and the picture is scaled to fit without stretching
+- a **margin** so TVs that cut the edges (overscan) show everything: `MIRROR_UNDERSCAN=6` (top/bottom) and `MIRROR_UNDERSCAN_X=10` (left/right) in `~/.config/mirror.conf`, or `mirror -u 6 -x 10` to try values
+- **sound follows the picture** to HDMI, and `mirror off` brings it back to the speakers (Bluetooth headphones are left alone)
+- polybar is restarted so it fits the new screen size
+
+`config/bspwm/display_watch.sh` runs from `bspwm/start`: it mirrors automatically when an HDMI/DP screen is plugged in, goes back to the laptop when it is unplugged, and restarts polybar if it ever dies. `mirror status` shows what it would do without changing anything.
+
+### 🪶 Lite picom
+
+`picom-lite.conf` (in `config/picom/` and the Christmas edition) keeps the round corners, transparency and soft shadows but drops the glass blur, which is the costliest effect on integrated GPUs, shortens the fades and lets fullscreen games skip the compositor for more FPS. To use it, change the picom line in `bspwm/start` to `picom --config $HOME/.config/picom/picom-lite.conf`.
+
 ## Install
 
 Dependencies (Debian/Kali names):
 
 ```sh
 sudo apt install bspwm sxhkd polybar picom rofi dunst kitty feh mpv \
-  maim xclip pamixer brightnessctl slock libnotify-bin fonts-firacode
+  maim xclip pamixer brightnessctl slock libnotify-bin fonts-firacode \
+  fonts-noto-color-emoji jq pulseaudio-utils
 # optional, for the snow toggle:
 sudo apt install xsnow
 ```
@@ -90,7 +147,7 @@ See `config/sxhkd/sxhkdrc` for the full list.
 
 ## Credits
 
-- Started from the **bspwn** dotfiles (GPL-2.0), then restyled into Frutiger Aero.
+- Started from the **bspwn** dotfiles (GPL-2.0), then restyled into Frutiger Aero. The Claude Code indicator is modeled on bspwn's, and its "done" ding is bspwn's `toaster.mp3` converted to Ogg ([rippsec/bspwn](https://github.com/rippsec/bspwn), GPL-2.0).
 - Font: [Selawik](https://github.com/microsoft/Selawik) by Microsoft (SIL OFL 1.1), downloaded by the installer rather than bundled.
 - Wallpaper and startup sounds are internet finds; all rights belong to their original creators. The wallpaper was upscaled 4x with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
 - Falling snow by [xsnow](https://www.ratrabbit.nl/ratrabbit/xsnow/).

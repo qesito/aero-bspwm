@@ -35,8 +35,15 @@ mkdir -p "$CONFIG"
 for app in "${apps[@]}"; do
   cp -r "$REPO/config/$app" "$CONFIG/"
 done
-chmod +x "$CONFIG"/bspwm/{bspwmrc,start} "$CONFIG"/polybar/launch.sh \
+chmod +x "$CONFIG"/bspwm/{bspwmrc,start,display_watch.sh} "$CONFIG"/polybar/launch.sh \
          "$CONFIG"/polybar/_scripts/* "$CONFIG"/sxhkd/scripts/*
+
+echo ":: installing helper scripts (mirror, pets-power) into ~/.local/bin"
+mkdir -p "$HOME/.local/bin"
+for b in mirror pets-power; do
+  [ -e "$HOME/.local/bin/$b" ] && cp -L "$HOME/.local/bin/$b" "$BACKUP/$b"
+  install -m 755 "$REPO/bin/$b" "$HOME/.local/bin/$b"
+done
 
 echo ":: installing wallpaper and sounds"
 mkdir -p "$CONFIG/bspwm/aero"
@@ -67,6 +74,11 @@ if command -v gsettings >/dev/null; then
   gsettings set org.gnome.desktop.interface gtk-theme 'Kali-Light' 2>/dev/null || true
   gsettings set org.gnome.desktop.interface icon-theme 'Flat-Remix-Blue-Light' 2>/dev/null || true
   gsettings set org.gnome.desktop.interface font-name 'Selawik 10' 2>/dev/null || true
+fi
+
+if [ ! -x /usr/local/bin/modo ]; then
+  echo "   (optional 😈/🤓 study/gaming profiles for the bar: sudo install -m 755 bin/modo /usr/local/bin/modo"
+  echo "    && sudo install -m 644 system/cron.d/modo /etc/cron.d/modo   - see 'modo --help')"
 fi
 
 echo
