@@ -17,7 +17,7 @@
     #
     # If this option is set to mouse or keyboard, the monitor option
     # will be ignored.
-    follow = mouse
+    follow = none   # bin/mirror stretches the TV's virtual monitor past the real width; stick to monitor 0 so notifications are never cut off
 
     ### Geometry ###
 
