@@ -114,3 +114,6 @@ done
 
 ### Keep polybar alive + auto-mirror (with sound) when an HDMI/DP screen is plugged in (bin/mirror)
 pkill -f display_watch.sh; "$HOME/.config/bspwm/display_watch.sh" &
+
+### GameMode on by itself for every Steam game (no per-game launch options needed)
+pkill -f steam-gamemode; "$HOME/.local/bin/steam-gamemode" &

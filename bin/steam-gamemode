@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# steam-gamemode - activa GameMode solo, con cada juego de Steam (nativo o Proton),
+# sin poner "gamemoderun %command%" en las opciones de lanzamiento de cada juego.
+# Registra en GameMode los procesos del juego (todo lo que corre desde steamapps/common:
+# el .exe, wineserver, el binario nativo...); GameMode se apaga solo cuando el juego cierra.
+# Lo arranca bspwm/start. Revisa cada 3 s con un solo pgrep (casi no gasta CPU).
+command -v gamemoded >/dev/null || { echo "steam-gamemode: instala gamemode (sudo apt install gamemode)" >&2; exit 1; }
+
+declare -A seen
+while sleep 3; do
+    for pid in $(pgrep -f 'steamapps[/\\]common[/\\]'); do
+        [[ -n ${seen[$pid]:-} ]] && continue
+        seen[$pid]=1
+        gamemoded -r"$pid" >/dev/null 2>&1
+    done
+    for pid in "${!seen[@]}"; do [[ -d /proc/$pid ]] || unset "seen[$pid]"; done
+done

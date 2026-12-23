@@ -38,12 +38,17 @@ done
 chmod +x "$CONFIG"/bspwm/{bspwmrc,start,display_watch.sh} "$CONFIG"/polybar/launch.sh \
          "$CONFIG"/polybar/_scripts/* "$CONFIG"/sxhkd/scripts/*
 
-echo ":: installing helper scripts (mirror, pets-power) into ~/.local/bin"
+echo ":: installing helper scripts (mirror, pets-power, steam-gamemode) into ~/.local/bin"
 mkdir -p "$HOME/.local/bin"
-for b in mirror pets-power; do
+for b in mirror pets-power steam-gamemode; do
   [ -e "$HOME/.local/bin/$b" ] && cp -L "$HOME/.local/bin/$b" "$BACKUP/$b"
   install -m 755 "$REPO/bin/$b" "$HOME/.local/bin/$b"
 done
+
+echo ":: installing the GameMode config"
+[ -e "$CONFIG/gamemode.ini" ] && cp -L "$CONFIG/gamemode.ini" "$BACKUP/gamemode.ini"
+cp "$REPO/config/gamemode.ini" "$CONFIG/gamemode.ini"
+command -v gamemoded >/dev/null || echo "   (install GameMode for the Steam auto-boost: sudo apt install gamemode libgamemode0:i386)"
 
 echo ":: installing wallpaper and sounds"
 mkdir -p "$CONFIG/bspwm/aero"

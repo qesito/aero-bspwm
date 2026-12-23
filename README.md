@@ -94,6 +94,19 @@ The paw in the bar turns the desktop pets (Shisa, Chivo and Pav, separate projec
 
 `config/bspwm/display_watch.sh` runs from `bspwm/start`: it mirrors automatically when an HDMI/DP screen is plugged in, goes back to the laptop when it is unplugged, and restarts polybar if it ever dies. `mirror status` shows what it would do without changing anything.
 
+### 🎮 GameMode for every Steam game, automatically
+
+`bin/steam-gamemode` (started by `bspwm/start`) turns [GameMode](https://github.com/FeralInteractive/gamemode) on as soon as a Steam game starts, native or Proton, and GameMode turns itself off when the game closes. No `gamemoderun %command%` in each game's launch options, and it works for games you install later. You get a notification when it switches.
+
+`config/gamemode.ini` is tuned for laptops with integrated graphics: the CPU runs at full speed, unless the game is GPU-bound. Then the CPU drops to powersave so the iGPU gets more of the shared power budget, which means more FPS. The game also gets higher CPU and disk priority (nice -10).
+
+For the priority boost your user needs to be in the `gamemode` group (log out and back in after):
+
+```sh
+sudo apt install gamemode libgamemode0:i386
+sudo groupadd -f gamemode && sudo usermod -aG gamemode "$USER"
+```
+
 ### 🪶 Lite picom
 
 `picom-lite.conf` (in `config/picom/` and the Christmas edition) keeps the round corners, transparency and soft shadows but drops the glass blur, which is the costliest effect on integrated GPUs, shortens the fades and lets fullscreen games skip the compositor for more FPS. To use it, change the picom line in `bspwm/start` to `picom --config $HOME/.config/picom/picom-lite.conf`.
@@ -105,7 +118,7 @@ Dependencies (Debian/Kali names):
 ```sh
 sudo apt install bspwm sxhkd polybar picom rofi dunst kitty feh mpv \
   maim xclip pamixer brightnessctl slock libnotify-bin fonts-firacode \
-  fonts-noto-color-emoji jq pulseaudio-utils
+  fonts-noto-color-emoji jq pulseaudio-utils gamemode
 # optional, for the snow toggle:
 sudo apt install xsnow
 ```
