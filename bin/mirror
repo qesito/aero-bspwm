@@ -285,6 +285,22 @@ bspwm_fix_area() {
     done
 }
 
+# When the TV shows up, bspwm briefly sees it as a new monitor and gives it a default
+# desktop called "Desktop", which then sticks at the front of the workspace list once the
+# monitors merge. Move its windows to the first real desktop and remove it.
+bspwm_tidy_desktops() {
+    command -v bspc >/dev/null && [[ -z "${MIRROR_DRY_RUN:-}" ]] || return 0
+    local first n tries=0
+    sleep 0.5                                     # let bspwm finish handling the RandR change
+    while bspc query -D -d Desktop >/dev/null 2>&1 && (( tries++ < 5 )); do
+        first=$(bspc query -D --names | grep -vx Desktop | head -n1)
+        [[ -n $first ]] || return 0
+        [[ $(bspc query -D -d focused --names) == Desktop ]] && bspc desktop -f "$first"
+        for n in $(bspc query -N -d Desktop -n .window); do bspc node "$n" -d "$first"; done
+        bspc desktop Desktop -r 2>/dev/null || return 0
+    done
+}
+
 # After a plan worked: tidy up and report.
 finish() {
     local plan=$1 desc=$2
@@ -295,6 +311,7 @@ finish() {
     fi
     if (( underscan_x != underscan )); then desc+=", margin ${underscan_x}% sides / ${underscan}% top-bottom"
     elif (( underscan )); then desc+=", margin $underscan%"; fi
+    bspwm_tidy_desktops
     refresh_desktop
     restart_polybar
     audio_to_hdmi
@@ -317,6 +334,7 @@ turn_off() {
     done
     xr "${args[@]}"
     bspwm_fix_area "$int_native"
+    bspwm_tidy_desktops
     refresh_desktop
     restart_polybar
     audio_to_laptop
