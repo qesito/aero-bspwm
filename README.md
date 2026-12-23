@@ -99,7 +99,7 @@ The paw in the bar turns the desktop pets (Shisa, Chivo and Pav, separate projec
 `bin/mirror` mirrors the laptop onto an external screen and adapts to it:
 
 - the laptop **keeps its real resolution**; the TV runs at its own resolution (the largest it can show at 50 Hz or more, because many laptops only send 4K at 30 Hz over HDMI) and the picture is scaled to fit without stretching
-- a **margin** so TVs that cut the edges (overscan) show everything: `MIRROR_UNDERSCAN=6` (top/bottom) and `MIRROR_UNDERSCAN_X=10` (left/right) in `~/.config/mirror.conf`, or `mirror -u 6 -x 10` to try values
+- a **margin** so TVs that cut the edges (overscan) show everything: `MIRROR_UNDERSCAN=6` (top/bottom) and `MIRROR_UNDERSCAN_X=10` (left/right) in `~/.config/mirror.conf`, or `mirror -u 6 -x 10` to try values; `MIRROR_BOTTOM_PX=12` (or `mirror -b 12`) stretches the picture that many pixels further down if a black strip is left below it
 - **sound follows the picture** to HDMI, and `mirror off` brings it back to the speakers (Bluetooth headphones are left alone)
 - polybar is restarted so it fits the new screen size
 

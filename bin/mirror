@@ -17,6 +17,8 @@
 #   MIRROR_UNDERSCAN=N in ~/.config/mirror.conf.  mirror -u 0  = no margin (cheapest for the GPU).
 #   Left/right only: -x N / --underscan-x N, or MIRROR_UNDERSCAN_X=N (defaults to the -u value),
 #   for TVs that cut more off the sides than off the top and bottom, e.g.  mirror -u 6 -x 10
+#   Bottom only: -b N / --bottom N, or MIRROR_BOTTOM_PX=N, stretches the picture N pixels further
+#   down, for TVs that still show a black strip below it.
 #
 # "match" picks, in order, the first of these that xrandr accepts:
 #   1. the external's native mode, if the laptop panel can also run it (its scaler fits it)
@@ -45,6 +47,7 @@ MIRROR_UNDERSCAN=3
 [[ -r "$HOME/.config/mirror.conf" ]] && . "$HOME/.config/mirror.conf"
 underscan=$MIRROR_UNDERSCAN
 underscan_x=${MIRROR_UNDERSCAN_X:-}
+bottom_px=${MIRROR_BOTTOM_PX:-0}
 args=()
 while (( $# )); do
     case $1 in
@@ -52,6 +55,8 @@ while (( $# )); do
         --underscan=*)  underscan=${1#*=}; shift ;;
         -x|--underscan-x) [[ $# -ge 2 ]] || die "$1 needs a percentage, e.g. $1 10"; underscan_x=$2; shift 2 ;;
         --underscan-x=*)  underscan_x=${1#*=}; shift ;;
+        -b|--bottom) [[ $# -ge 2 ]] || die "$1 needs a number of pixels, e.g. $1 10"; bottom_px=$2; shift 2 ;;
+        --bottom=*)  bottom_px=${1#*=}; shift ;;
         *)              args+=("$1"); shift ;;
     esac
 done
@@ -59,6 +64,7 @@ set -- "${args[@]+"${args[@]}"}"
 [[ $underscan =~ ^[0-9]+$ ]] && (( underscan <= 20 )) || die "underscan must be a whole number from 0 to 20 (got '$underscan')"
 underscan_x=${underscan_x:-$underscan}
 [[ $underscan_x =~ ^[0-9]+$ ]] && (( underscan_x <= 25 )) || die "horizontal underscan must be a whole number from 0 to 25 (got '$underscan_x')"
+[[ $bottom_px =~ ^[0-9]+$ ]] && (( bottom_px <= 200 )) || die "bottom must be a whole number of pixels from 0 to 200 (got '$bottom_px')"
 
 xr() {
     if [[ -n "${MIRROR_DRY_RUN:-}" ]]; then echo "xrandr $*"; else xrandr "$@"; fi
@@ -189,11 +195,13 @@ apply_same() {
 # The horizontal margin (underscan_x) can be larger than the vertical one; then the picture
 # is that much narrower.
 fit_matrix() {
-    awk -v r="$1" -v o="$2" -v u="$underscan" -v ux="$underscan_x" 'BEGIN {
+    awk -v r="$1" -v o="$2" -v u="$underscan" -v ux="$underscan_x" -v b="$bottom_px" 'BEGIN {
         split(r, R, "x"); split(o, O, "x")
         s = O[1] / R[1]; if (O[2] / R[2] < s) s = O[2] / R[2]
         sx = s * (1 - ux / 100); sy = s * (1 - u / 100)
         ox = (O[1] - R[1] * sx) / 2; oy = (O[2] - R[2] * sy) / 2
+        if (b > oy) b = oy                        # never past the edge of the output
+        sy += b / R[2]                            # the top edge stays where it was
         printf "%.6f,0,%.4f,0,%.6f,%.4f,0,0,1", 1 / sx, -ox / sx, 1 / sy, -oy / sy }'
 }
 
@@ -348,7 +356,7 @@ case "${1:-auto}" in
         exit 0
         ;;
     -h|--help|help)
-        sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
 esac
