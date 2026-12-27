@@ -103,7 +103,7 @@ The paw in the bar turns the desktop pets (Shisa, Chivo and Pav, separate projec
 - **sound follows the picture** to HDMI, and `mirror off` brings it back to the speakers (Bluetooth headphones are left alone)
 - polybar is restarted so it fits the new screen size
 
-`config/bspwm/display_watch.sh` runs from `bspwm/start`: it mirrors automatically when an HDMI/DP screen is plugged in, goes back to the laptop when it is unplugged, and restarts polybar if it ever dies. `mirror status` shows what it would do without changing anything.
+`config/bspwm/display_watch.sh` runs from `bspwm/start`: it mirrors automatically when an HDMI/DP screen is plugged in, goes back to the laptop when it is unplugged, and restarts polybar if it ever dies. At login with no external screen it also moves the sound back to the speakers if PulseAudio was left on HDMI. `mirror status` shows what it would do without changing anything.
 
 ### 🎮 GameMode for every Steam game, automatically
 
